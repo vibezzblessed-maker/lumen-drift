@@ -1,0 +1,1806 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>LUMEN DRIFT — 3D WebGL Shader Experience</title>
+  <meta name="description" content="Skim across an endless twilight ocean corridor in this 3D WebGL game featuring 12 real-time graphics techniques." />
+  <meta property="og:title" content="LUMEN DRIFT" />
+  <meta property="og:description" content="A 3D WebGL ocean runner with real-time planar reflections, subsurface scattering, water caustics, volumetric fog, and ACES bloom." />
+  <meta name="theme-color" content="#070b14" />
+
+  <!-- Tailwind CSS for crisp glassmorphic UI -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Three.js ES Module Import Map -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #070b14;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #f8fafc;
+      touch-action: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      touch-action: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* Glassmorphic UI utilities */
+    .glass {
+      background: rgba(10, 16, 28, 0.55);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+    }
+
+    .glass-btn {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(251, 191, 36, 0.2));
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      box-shadow: 0 0 24px rgba(56, 189, 248, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, background 0.18s ease;
+    }
+
+    .glass-btn:hover {
+      transform: translateY(-2px) scale(1.02);
+      box-shadow: 0 0 32px rgba(56, 189, 248, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    }
+
+    .glass-btn:active {
+      transform: translateY(0) scale(0.97);
+    }
+
+    /* Custom Scrollbar for FX Drawer */
+    .fx-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .fx-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .fx-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 999px;
+    }
+
+    /* Toggle Switch */
+    .toggle-track {
+      width: 34px;
+      height: 18px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      position: relative;
+      transition: background 0.2s ease;
+      flex-shrink: 0;
+    }
+    .toggle-track.active {
+      background: linear-gradient(90deg, #38bdf8, #fbbf24);
+    }
+    .toggle-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ffffff;
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+    }
+    .toggle-track.active .toggle-thumb {
+      transform: translateX(16px);
+    }
+
+    /* Subtle pulse for combo */
+    @keyframes comboPop {
+      0% { transform: scale(1); }
+      40% { transform: scale(1.22); }
+      100% { transform: scale(1); }
+    }
+    .combo-pop {
+      animation: comboPop 0.28s ease-out;
+    }
+  </style>
+</head>
+<body>
+  <!-- Fullscreen 3D Canvas Container -->
+  <div id="canvas-container"></div>
+
+  <!-- Minimal HUD Layer -->
+  <div id="hud" class="fixed inset-x-0 top-0 z-20 p-3 sm:p-5 flex items-start justify-between pointer-events-none">
+    <!-- Top-Left: Score & Combo -->
+    <div class="flex flex-col gap-2 pointer-events-auto">
+      <div class="glass rounded-2xl px-4 py-2.5 flex items-center gap-4">
+        <div>
+          <div class="text-[10px] uppercase tracking-[0.18em] text-sky-200/70 font-semibold">Score</div>
+          <div id="score-val" class="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums leading-none mt-0.5">0</div>
+        </div>
+        <div class="w-px h-7 bg-white/10"></div>
+        <div>
+          <div class="text-[10px] uppercase tracking-[0.18em] text-amber-200/70 font-semibold">Best</div>
+          <div id="best-val" class="text-lg sm:text-xl font-bold tracking-tight tabular-nums text-amber-300/95 leading-none mt-1">0</div>
+        </div>
+      </div>
+
+      <!-- Combo Indicator -->
+      <div id="combo-badge" class="glass rounded-full px-3.5 py-1 inline-flex items-center gap-1.5 w-fit opacity-0 transition-opacity duration-200">
+        <span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24]"></span>
+        <span id="combo-text" class="text-xs font-bold tracking-wider text-amber-300">x1 COMBO</span>
+      </div>
+    </div>
+
+    <!-- Top-Right: Audio & FX (12) Drawer Toggle -->
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <button id="mute-btn" aria-label="Toggle Audio" class="glass rounded-xl p-2.5 text-slate-200 hover:text-white hover:bg-white/10 transition active:scale-95">
+        <!-- Sound On Icon -->
+        <svg id="icon-sound-on" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"></path>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"></path>
+        </svg>
+        <!-- Sound Off Icon -->
+        <svg id="icon-sound-off" class="w-5 h-5 hidden text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"></path>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M23 9l-6 6M17 9l6 6"></path>
+        </svg>
+      </button>
+
+      <button id="fx-toggle-btn" class="glass rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-xs sm:text-sm font-semibold tracking-wide text-sky-100 hover:bg-white/10 transition active:scale-95">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
+        <span>FX (12)</span>
+        <svg id="fx-chevron" class="w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"></path>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Collapsible FX (12) Pipeline Drawer -->
+  <div id="fx-drawer" class="fixed top-16 sm:top-20 right-3 sm:right-5 z-30 w-72 sm:w-80 max-h-[70vh] glass rounded-2xl p-3.5 flex flex-col gap-2.5 transition-all duration-200 opacity-0 pointer-events-none translate-y-[-8px]">
+    <div class="flex items-center justify-between border-b border-white/10 pb-2">
+      <div>
+        <div class="text-xs font-bold tracking-widest uppercase text-sky-300">Shader Pipeline</div>
+        <div class="text-[11px] text-slate-400">Toggle all 12 real-time techniques</div>
+      </div>
+      <span id="fx-active-count" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/20">12/12</span>
+    </div>
+    <div id="fx-list" class="fx-scroll overflow-y-auto pr-1 flex flex-col gap-1.5">
+      <!-- Populated dynamically by JS -->
+    </div>
+  </div>
+
+  <!-- Start Screen Overlay -->
+  <div id="start-overlay" class="fixed inset-0 z-20 flex flex-col items-center justify-center p-6 bg-slate-950/30 backdrop-blur-[3px] transition-opacity duration-300">
+    <div class="glass rounded-3xl p-7 sm:p-10 max-w-sm w-full text-center flex flex-col items-center gap-5">
+      <div>
+        <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight bg-gradient-to-br from-white via-sky-200 to-amber-200 bg-clip-text text-transparent">
+          LUMEN DRIFT
+        </h1>
+        <p class="text-xs sm:text-sm text-slate-300/90 mt-2.5 leading-relaxed">
+          Skim across the twilight ocean. Collect golden shards, pass through luminous gates, and dodge obsidian monoliths.
+        </p>
+      </div>
+
+      <button id="play-btn" class="glass-btn w-full py-3.5 rounded-2xl text-base font-bold tracking-[0.15em] uppercase text-white">
+        PLAY
+      </button>
+
+      <div class="flex items-center justify-center gap-4 text-[11px] text-slate-400 pt-1">
+        <span class="flex items-center gap-1.5">
+          <span class="px-1.5 py-0.5 rounded bg-white/10 text-slate-200 font-semibold">DRAG</span> Touch / Mouse
+        </span>
+        <span class="text-white/20">•</span>
+        <span class="flex items-center gap-1.5">
+          <span class="px-1.5 py-0.5 rounded bg-white/10 text-slate-200 font-semibold">A / D</span> or Arrows
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over Overlay -->
+  <div id="gameover-overlay" class="fixed inset-0 z-20 flex flex-col items-center justify-center p-6 bg-slate-950/45 backdrop-blur-[5px] opacity-0 pointer-events-none transition-opacity duration-300">
+    <div class="glass rounded-3xl p-7 sm:p-9 max-w-sm w-full text-center flex flex-col items-center gap-5">
+      <div id="new-best-pill" class="hidden px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-300 text-[11px] font-bold tracking-widest uppercase">
+        New Best Score!
+      </div>
+
+      <div>
+        <h2 class="text-3xl font-extrabold tracking-tight text-white">DRIFT ENDED</h2>
+        <p class="text-xs text-slate-400 mt-1">Shattered against the obsidian tide</p>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3 w-full">
+        <div class="rounded-2xl bg-white/5 border border-white/10 p-3.5">
+          <div class="text-[10px] uppercase tracking-widest text-sky-300/80 font-semibold">Score</div>
+          <div id="final-score" class="text-2xl font-extrabold mt-1 tabular-nums">0</div>
+        </div>
+        <div class="rounded-2xl bg-white/5 border border-white/10 p-3.5">
+          <div class="text-[10px] uppercase tracking-widest text-amber-300/80 font-semibold">Best</div>
+          <div id="final-best" class="text-2xl font-extrabold mt-1 text-amber-300 tabular-nums">0</div>
+        </div>
+      </div>
+
+      <button id="restart-btn" class="glass-btn w-full py-3.5 rounded-2xl text-base font-bold tracking-[0.15em] uppercase text-white">
+        PLAY AGAIN
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Three.js Application -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+    // =========================================================================
+    // 1. STATE & FX PIPELINE CONFIGURATION (ALL 12 TECHNIQUES)
+    // =========================================================================
+    const FX = {
+      proceduralNoise: true,
+      normalMapping: true,
+      roughnessMap: true,
+      ambientOcclusion: true,
+      softShadows: true,
+      subsurfaceScattering: true,
+      planarReflection: true,
+      waterCaustics: true,
+      fresnelRim: true,
+      volumetricFog: true,
+      emissiveBloom: true,
+      acesToneMapping: true
+    };
+
+    const FX_META = [
+      { key: 'proceduralNoise',      name: '1. Procedural Noise',      desc: 'FBM waves, caustics & stone' },
+      { key: 'normalMapping',        name: '2. Normal Mapping',        desc: 'Sobel heightmap normals' },
+      { key: 'roughnessMap',         name: '3. Roughness Map',         desc: 'Wet glossy to matte stone' },
+      { key: 'ambientOcclusion',     name: '4. Ambient Occlusion',     desc: 'Baked AO + water contact' },
+      { key: 'softShadows',          name: '5. Soft Dir. Shadows',     desc: 'PCFSoft golden-hour sun' },
+      { key: 'subsurfaceScattering', name: '6. Subsurface Scattering', desc: 'Translucent orb & shards' },
+      { key: 'planarReflection',     name: '7. Planar Reflection',     desc: 'Real-time mirrored camera' },
+      { key: 'waterCaustics',        name: '8. Water Caustics',        desc: 'Dual-layer seabed shimmer' },
+      { key: 'fresnelRim',           name: '9. Fresnel Rim Light',     desc: 'Schlick water, orb & rock' },
+      { key: 'volumetricFog',        name: '10. Volumetric Fog',       desc: 'Exp2 fog + drifting rays' },
+      { key: 'emissiveBloom',        name: '11. Emissive Bloom',       desc: 'UnrealBloomPass glow' },
+      { key: 'acesToneMapping',      name: '12. ACES Tone Mapping',    desc: 'Filmic highlight roll-off' }
+    ];
+
+    const GAME = {
+      state: 'start', // 'start' | 'playing' | 'gameover'
+      score: 0,
+      best: parseInt(localStorage.getItem('lumen_drift_best') || '0', 10),
+      combo: 1,
+      comboTimer: 0,
+      speed: 22,
+      baseSpeed: 22,
+      maxSpeed: 56,
+      distance: 0,
+      playerX: 0,
+      targetX: 0,
+      corridorHalfWidth: 5.4,
+      elapsed: 0
+    };
+
+    // =========================================================================
+    // 2. PROCEDURAL WEB AUDIO ENGINE (Zero external audio files)
+    // =========================================================================
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.ambientGain = null;
+        this.initialized = false;
+      }
+
+      init() {
+        if (this.initialized) {
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+          return;
+        }
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioCtx();
+          this.initialized = true;
+          this.startAmbient();
+        } catch (e) {
+          // Audio unavailable
+        }
+      }
+
+      startAmbient() {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        this.ambientGain = this.ctx.createGain();
+        this.ambientGain.gain.setValueAtTime(this.muted ? 0 : 0.035, now);
+        this.ambientGain.connect(this.ctx.destination);
+
+        // Warm harmonic drone (D2 + A2)
+        [73.42, 110.0].forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          const filter = this.ctx.createBiquadFilter();
+          osc.type = idx === 0 ? 'sine' : 'triangle';
+          osc.frequency.setValueAtTime(freq, now);
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(240, now);
+          osc.connect(filter);
+          filter.connect(this.ambientGain);
+          osc.start();
+        });
+      }
+
+      setMuted(m) {
+        this.muted = m;
+        if (this.ambientGain && this.ctx) {
+          this.ambientGain.gain.setTargetAtTime(m ? 0 : 0.035, this.ctx.currentTime, 0.1);
+        }
+      }
+
+      playCollect(combo = 1) {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        // Pentatonic scale ascending with combo
+        const notes = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
+        const freq = notes[(combo - 1) % notes.length];
+
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.5, now + 0.18);
+
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.36);
+      }
+
+      playGate() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        [440, 659.25, 880].forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + i * 0.03);
+          gain.gain.setValueAtTime(0.07, now + i * 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45 + i * 0.03);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + i * 0.03);
+          osc.stop(now + 0.5);
+        });
+      }
+
+      playCrash() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        // Deep resonant sub-bass thud
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(115, now);
+        osc.frequency.exponentialRampToValueAtTime(28, now + 0.45);
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(320, now);
+        filter.frequency.exponentialRampToValueAtTime(60, now + 0.45);
+
+        gain.gain.setValueAtTime(0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.52);
+      }
+    }
+
+    const audio = new SoundEngine();
+
+    // =========================================================================
+    // 3. PROCEDURAL NOISE & PBR TEXTURE GENERATOR (Techniques 1, 2, 3, 4)
+    // =========================================================================
+    function hash2D(x, y) {
+      const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+      return h - Math.floor(h);
+    }
+
+    function valueNoise2D(x, y) {
+      const ix = Math.floor(x);
+      const iy = Math.floor(y);
+      const fx = x - ix;
+      const fy = y - iy;
+      const ux = fx * fx * (3.0 - 2.0 * fx);
+      const uy = fy * fy * (3.0 - 2.0 * fy);
+
+      const a = hash2D(ix, iy);
+      const b = hash2D(ix + 1, iy);
+      const c = hash2D(ix, iy + 1);
+      const d = hash2D(ix + 1, iy + 1);
+
+      return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+    }
+
+    function fbm2D(x, y, octaves = 4) {
+      let value = 0;
+      let amp = 0.5;
+      let freq = 1.0;
+      for (let i = 0; i < octaves; i++) {
+        value += amp * valueNoise2D(x * freq, y * freq);
+        freq *= 2.03;
+        amp *= 0.5;
+      }
+      return value;
+    }
+
+    /**
+     * Generates procedural Albedo, Normal (Sobel), Roughness (wet-to-dry gradient),
+     * and Ambient Occlusion CanvasTextures from FBM noise heightmaps.
+     */
+    function createBasaltTextures(size = 256) {
+      const heightData = new Float32Array(size * size);
+
+      // 1. Heightmap via procedural FBM noise + vertical basalt strata
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const u = x / size;
+          const v = y / size;
+          const n1 = fbm2D(u * 8.0, v * 12.0, 5);
+          const strata = Math.sin(v * Math.PI * 14.0 + n1 * 4.0) * 0.12;
+          const cracks = Math.abs(fbm2D(u * 16.0 + 3.1, v * 6.0, 3) - 0.5) * 2.0;
+          heightData[y * size + x] = Math.min(1, Math.max(0, n1 * 0.78 + strata + cracks * 0.15));
+        }
+      }
+
+      // Helper to build CanvasTexture
+      const makeCanvas = () => {
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        return c;
+      };
+
+      const albedoCanvas = makeCanvas();
+      const normalCanvas = makeCanvas();
+      const roughCanvas = makeCanvas();
+      const aoCanvas = makeCanvas();
+
+      const aCtx = albedoCanvas.getContext('2d');
+      const nCtx = normalCanvas.getContext('2d');
+      const rCtx = roughCanvas.getContext('2d');
+      const oCtx = aoCanvas.getContext('2d');
+
+      const aImg = aCtx.createImageData(size, size);
+      const nImg = nCtx.createImageData(size, size);
+      const rImg = rCtx.createImageData(size, size);
+      const oImg = oCtx.createImageData(size, size);
+
+      const getH = (x, y) => {
+        const wx = ((x % size) + size) % size;
+        const wy = ((y % size) + size) % size;
+        return heightData[wy * size + wx];
+      };
+
+      const normalStrength = 4.2;
+
+      for (let y = 0; y < size; y++) {
+        // v = 0 at top of canvas, 1 at bottom (wet base of pillar)
+        const v = y / size;
+        // Wetness near bottom of pillar (v > 0.65)
+        const wetness = Math.max(0, Math.min(1, (v - 0.58) / 0.35));
+
+        for (let x = 0; x < size; x++) {
+          const idx = (y * size + x) * 4;
+          const h = getH(x, y);
+
+          // Albedo: dark weathered basalt, darker when wet near waterline
+          const baseVal = 36 + h * 46;
+          const wetDarken = 1.0 - wetness * 0.42;
+          aImg.data[idx]     = Math.floor(baseVal * 0.85 * wetDarken);
+          aImg.data[idx + 1] = Math.floor(baseVal * 0.94 * wetDarken);
+          aImg.data[idx + 2] = Math.floor(baseVal * 1.12 * wetDarken);
+          aImg.data[idx + 3] = 255;
+
+          // 2. Normal Map via Sobel filter on heightmap
+          const tl = getH(x - 1, y - 1);
+          const t  = getH(x,     y - 1);
+          const tr = getH(x + 1, y - 1);
+          const l  = getH(x - 1, y);
+          const r  = getH(x + 1, y);
+          const bl = getH(x - 1, y + 1);
+          const b  = getH(x,     y + 1);
+          const br = getH(x + 1, y + 1);
+
+          const dx = (tr + 2.0 * r + br) - (tl + 2.0 * l + bl);
+          const dy = (bl + 2.0 * b + br) - (tl + 2.0 * t + tr);
+          let nx = -dx * normalStrength;
+          let ny = -dy * normalStrength;
+          let nz = 1.0;
+          const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+          nx /= len; ny /= len; nz /= len;
+
+          nImg.data[idx]     = Math.floor((nx * 0.5 + 0.5) * 255);
+          nImg.data[idx + 1] = Math.floor((ny * 0.5 + 0.5) * 255);
+          nImg.data[idx + 2] = Math.floor((nz * 0.5 + 0.5) * 255);
+          nImg.data[idx + 3] = 255;
+
+          // 3. Roughness Map: glossy wet lower stone (~0.14) to matte upper stone (~0.88)
+          const dryRough = 0.72 + (1.0 - h) * 0.22;
+          const wetRough = 0.12 + (1.0 - h) * 0.10;
+          const rough = dryRough * (1.0 - wetness) + wetRough * wetness;
+          const rByte = Math.floor(Math.min(1, Math.max(0, rough)) * 255);
+          rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rByte;
+          rImg.data[idx + 3] = 255;
+
+          // 4. Ambient Occlusion Map: crevices + darkened waterline base
+          const aoVal = Math.min(1, Math.max(0.18, 0.35 + h * 0.65 - wetness * 0.28));
+          const oByte = Math.floor(aoVal * 255);
+          oImg.data[idx] = oImg.data[idx + 1] = oImg.data[idx + 2] = oByte;
+          oImg.data[idx + 3] = 255;
+        }
+      }
+
+      aCtx.putImageData(aImg, 0, 0);
+      nCtx.putImageData(nImg, 0, 0);
+      rCtx.putImageData(rImg, 0, 0);
+      oCtx.putImageData(oImg, 0, 0);
+
+      const prepTex = (canvas, isSRGB = false) => {
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        if (isSRGB) tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+        return tex;
+      };
+
+      return {
+        map: prepTex(albedoCanvas, true),
+        normalMap: prepTex(normalCanvas, false),
+        roughnessMap: prepTex(roughCanvas, false),
+        aoMap: prepTex(aoCanvas, false)
+      };
+    }
+
+    /**
+     * Generates a soft radial dark gradient texture for water-surface contact AO rings
+     */
+    function createContactAOTexture() {
+      const size = 128;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const grad = ctx.createRadialGradient(size / 2, size / 2, size * 0.12, size / 2, size / 2, size * 0.5);
+      grad.addColorStop(0, 'rgba(2, 6, 14, 0.85)');
+      grad.addColorStop(0.55, 'rgba(2, 6, 14, 0.45)');
+      grad.addColorStop(1, 'rgba(2, 6, 14, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+      const tex = new THREE.CanvasTexture(canvas);
+      return tex;
+    }
+
+    // =========================================================================
+    // 4. THREE.JS SCENE, RENDERER, POST-PROCESSING & PLANAR REFLECTION SETUP
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#08101f');
+    const fogExp2 = new THREE.FogExp2('#0e1a2f', 0.0145);
+    scene.fog = fogExp2;
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 220);
+    camera.position.set(0, 3.4, 8.8);
+    camera.lookAt(0, 1.3, -18);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+
+    // Technique 5: Soft Directional Shadows
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    // Technique 12: ACES Filmic Tone Mapping
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.localClippingEnabled = true;
+
+    container.appendChild(renderer.domElement);
+
+    // Technique 11: Emissive Bloom Post-Processing Pipeline
+    const composer = new EffectComposer(renderer);
+    const renderPass = new RenderPass(scene, camera);
+    composer.addPass(renderPass);
+
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.72, // strength
+      0.55, // radius
+      0.78  // threshold
+    );
+    composer.addPass(bloomPass);
+
+    const outputPass = new OutputPass();
+    composer.addPass(outputPass);
+
+    // Technique 7: Half-Resolution Planar Reflection Render Target & Virtual Camera
+    const reflectWidth = Math.max(256, Math.floor(window.innerWidth * 0.5));
+    const reflectHeight = Math.max(256, Math.floor(window.innerHeight * 0.5));
+    const reflectionRT = new THREE.WebGLRenderTarget(reflectWidth, reflectHeight, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      format: THREE.RGBAFormat
+    });
+    const reflectCamera = new THREE.PerspectiveCamera();
+    const reflectClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.02);
+    const reflectMatrix = new THREE.Matrix4();
+    const biasMatrix = new THREE.Matrix4().set(
+      0.5, 0.0, 0.0, 0.5,
+      0.0, 0.5, 0.0, 0.5,
+      0.0, 0.0, 0.5, 0.5,
+      0.0, 0.0, 0.0, 1.0
+    );
+
+    // =========================================================================
+    // 5. LIGHTING & TWILIGHT SKY DOME
+    // =========================================================================
+    const sunDirection = new THREE.Vector3(0.22, 0.28, -0.93).normalize();
+
+    const hemiLight = new THREE.HemisphereLight('#4f7db8', '#0c1828', 0.85);
+    scene.add(hemiLight);
+
+    // Golden-hour DirectionalLight casting soft shadows
+    const sunLight = new THREE.DirectionalLight('#ffbe73', 2.6);
+    sunLight.position.copy(sunDirection).multiplyScalar(48);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 1024;
+    sunLight.shadow.mapSize.height = 1024;
+    sunLight.shadow.camera.near = 5;
+    sunLight.shadow.camera.far = 110;
+    sunLight.shadow.camera.left = -22;
+    sunLight.shadow.camera.right = 22;
+    sunLight.shadow.camera.top = 24;
+    sunLight.shadow.camera.bottom = -16;
+    sunLight.shadow.bias = -0.0006;
+    sunLight.shadow.radius = 3.2;
+    scene.add(sunLight);
+
+    // Subtle cool rim fill from behind camera
+    const fillLight = new THREE.DirectionalLight('#38bdf8', 0.55);
+    fillLight.position.set(-10, 8, 15);
+    scene.add(fillLight);
+
+    // Procedural Twilight Sky Dome with Glowing Low Sun
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        uSunDir: { value: sunDirection.clone() },
+        uTime: { value: 0 }
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldDir;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldDir = normalize(wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uSunDir;
+        varying vec3 vWorldDir;
+        void main() {
+          vec3 dir = normalize(vWorldDir);
+          float y = clamp(dir.y, 0.0, 1.0);
+
+          vec3 zenith  = vec3(0.025, 0.05, 0.13);
+          vec3 midSky  = vec3(0.08, 0.15, 0.30);
+          vec3 horizon = vec3(0.45, 0.24, 0.22);
+
+          vec3 col = mix(horizon, midSky, smoothstep(0.0, 0.28, y));
+          col = mix(col, zenith, smoothstep(0.22, 0.78, y));
+
+          // Golden-hour sun halo & core
+          float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+          col += vec3(1.0, 0.58, 0.25) * pow(sunDot, 10.0) * 0.75;
+          col += vec3(1.8, 1.35, 0.85) * smoothstep(0.9965, 0.9992, sunDot) * 2.2;
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(165, 32, 20), skyMat);
+    scene.add(skyDome);
+
+    // =========================================================================
+    // 6. CUSTOM OCEAN WATER SHADER (Techniques 1, 2, 7, 8, 9)
+    //    - Procedural FBM noise ripples
+    //    - Analytical normal perturbation
+    //    - Real-time Planar Reflection sampling
+    //    - Dual-layer procedural Water Caustics on refracted seabed
+    //    - Schlick Fresnel reflection/refraction blend
+    // =========================================================================
+    const waterUniforms = {
+      uTime: { value: 0 },
+      uTravelZ: { value: 0 },
+      uSunDir: { value: sunDirection.clone() },
+      uReflectTex: { value: reflectionRT.texture },
+      uReflectMatrix: { value: reflectMatrix },
+      uUseNoise: { value: 1.0 },
+      uUseNormals: { value: 1.0 },
+      uUseReflection: { value: 1.0 },
+      uUseCaustics: { value: 1.0 },
+      uUseFresnel: { value: 1.0 },
+      uFogColor: { value: new THREE.Color('#0e1a2f') },
+      uFogDensity: { value: 0.0145 }
+    };
+
+    const waterMat = new THREE.ShaderMaterial({
+      uniforms: waterUniforms,
+      vertexShader: /* glsl */ `
+        uniform mat4 uReflectMatrix;
+        varying vec3 vWorldPos;
+        varying vec4 vReflectUv;
+        void main() {
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          vWorldPos = worldPos.xyz;
+          vReflectUv = uReflectMatrix * worldPos;
+          gl_Position = projectionMatrix * viewMatrix * worldPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uTravelZ;
+        uniform vec3 uSunDir;
+        uniform sampler2D uReflectTex;
+        uniform float uUseNoise;
+        uniform float uUseNormals;
+        uniform float uUseReflection;
+        uniform float uUseCaustics;
+        uniform float uUseFresnel;
+        uniform vec3 uFogColor;
+        uniform float uFogDensity;
+
+        varying vec3 vWorldPos;
+        varying vec4 vReflectUv;
+
+        // 2D Value Noise & FBM (Technique 1: Procedural Noise)
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+          for (int i = 0; i < 4; i++) {
+            v += a * vnoise(p);
+            p = rot * p * 2.04;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        // Dual-layer procedural Voronoi/interference caustics (Technique 8)
+        float causticPattern(vec2 uv, float t) {
+          vec2 p1 = uv * 0.55 + vec2(t * 0.25, -t * 0.35);
+          vec2 p2 = uv * 0.72 + vec2(-t * 0.22, t * 0.28);
+          float c1 = sin(p1.x * 3.1 + sin(p1.y * 2.7 + t)) * cos(p1.y * 3.3 + cos(p1.x * 2.5 - t));
+          float c2 = sin(p2.x * 3.7 - cos(p2.y * 2.9 + t * 1.1)) * cos(p2.y * 2.8 + sin(p2.x * 3.4 + t));
+          float combined = abs(c1 + c2);
+          return pow(1.0 - clamp(combined * 0.62, 0.0, 1.0), 4.2);
+        }
+
+        void main() {
+          vec2 worldUV = vec2(vWorldPos.x, vWorldPos.z - uTravelZ);
+
+          // Procedural wave height & analytical normal (Techniques 1 & 2)
+          vec3 N = vec3(0.0, 1.0, 0.0);
+          if (uUseNoise > 0.5 && uUseNormals > 0.5) {
+            float eps = 0.14;
+            vec2 p = worldUV * 0.38;
+            float hL = fbm(p + vec2(-eps, 0.0) + vec2(0.0, uTime * 0.35));
+            float hR = fbm(p + vec2( eps, 0.0) + vec2(0.0, uTime * 0.35));
+            float hD = fbm(p + vec2(0.0, -eps) - vec2(uTime * 0.22, 0.0));
+            float hU = fbm(p + vec2(0.0,  eps) - vec2(uTime * 0.22, 0.0));
+            N = normalize(vec3((hL - hR) * 1.45, 1.0, (hD - hU) * 1.45));
+          }
+
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          vec3 L = normalize(uSunDir);
+
+          // Schlick Fresnel (Technique 9)
+          float fresnel = 0.28;
+          if (uUseFresnel > 0.5) {
+            float cosTheta = max(dot(N, V), 0.0);
+            fresnel = 0.04 + 0.96 * pow(1.0 - cosTheta, 3.2);
+          }
+
+          // Planar Reflection (Technique 7) distorted by normal ripples
+          vec2 projUv = vReflectUv.xy / max(vReflectUv.w, 0.0001);
+          vec2 distortedUv = clamp(projUv + N.xz * 0.042, 0.002, 0.998);
+          vec3 reflColor = vec3(0.07, 0.13, 0.24);
+          if (uUseReflection > 0.5) {
+            reflColor = texture2D(uReflectTex, distortedUv).rgb;
+          }
+
+          // Shallow refracted seabed + Water Caustics (Technique 8)
+          vec3 deepWater = vec3(0.02, 0.08, 0.15);
+          vec3 shallowTint = vec3(0.04, 0.22, 0.30);
+          float corridorFactor = smoothstep(10.0, 0.0, abs(vWorldPos.x));
+          vec3 refrColor = mix(deepWater, shallowTint, corridorFactor * 0.65);
+
+          if (uUseCaustics > 0.5) {
+            float c = causticPattern(worldUV + N.xz * 1.8, uTime);
+            // Fade caustics gently in distance
+            float distFade = exp(-length(cameraPosition - vWorldPos) * 0.024);
+            refrColor += vec3(0.28, 0.85, 0.95) * c * (0.45 + 0.55 * corridorFactor) * distFade;
+          }
+
+          // Blend refraction & planar reflection via Fresnel
+          vec3 waterCol = mix(refrColor, reflColor, clamp(fresnel * 1.15, 0.0, 0.96));
+
+          // Sun specular sparkle on ripples
+          vec3 H = normalize(L + V);
+          float spec = pow(max(dot(N, H), 0.0), 140.0);
+          waterCol += vec3(1.5, 1.05, 0.62) * spec * 1.35;
+
+          // Exponential height/distance fog match (Technique 10)
+          float dist = length(cameraPosition - vWorldPos);
+          float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
+          waterCol = mix(waterCol, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+          gl_FragColor = vec4(waterCol, 1.0);
+        }
+      `
+    });
+
+    const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(180, 220), waterMat);
+    waterMesh.rotation.x = -Math.PI / 2;
+    waterMesh.position.set(0, 0, -85);
+    scene.add(waterMesh);
+
+    // Shadow-receiving transparent plane just above water so PCFSoftShadowMap casts soft shadows on ocean
+    const shadowReceiverMat = new THREE.ShadowMaterial({ opacity: 0.42 });
+    const shadowReceiver = new THREE.Mesh(new THREE.PlaneGeometry(120, 180), shadowReceiverMat);
+    shadowReceiver.rotation.x = -Math.PI / 2;
+    shadowReceiver.position.set(0, 0.015, -70);
+    shadowReceiver.receiveShadow = true;
+    scene.add(shadowReceiver);
+
+    // =========================================================================
+    // 7. PLAYER TRANSLUCENT CRYSTAL ORB (Techniques 6 & 9: SSS + Fresnel Rim)
+    // =========================================================================
+    const orbUniforms = {
+      uTime: { value: 0 },
+      uSunDir: { value: sunDirection.clone() },
+      uUseSSS: { value: 1.0 },
+      uUseFresnel: { value: 1.0 },
+      uBaseColor: { value: new THREE.Color('#0ea5e9') },
+      uSSSColor: { value: new THREE.Color('#fbbf24') },
+      uRimColor: { value: new THREE.Color('#67e8f9') }
+    };
+
+    const orbMat = new THREE.ShaderMaterial({
+      uniforms: orbUniforms,
+      vertexShader: /* glsl */ `
+        varying vec3 vNormal;
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          vNormal = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        uniform float uUseSSS;
+        uniform float uUseFresnel;
+        uniform vec3 uBaseColor;
+        uniform vec3 uSSSColor;
+        uniform vec3 uRimColor;
+
+        varying vec3 vNormal;
+        varying vec3 vWorldPos;
+
+        void main() {
+          vec3 N = normalize(vNormal);
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          vec3 L = normalize(uSunDir);
+
+          // Wrapped diffuse
+          float diff = max(dot(N, L), 0.0) * 0.65 + 0.35;
+          vec3 col = uBaseColor * diff * 0.75;
+
+          // Technique 6: Subsurface Scattering (view-dependent wrapped back-lighting)
+          if (uUseSSS > 0.5) {
+            float distortion = 0.45;
+            float power = 2.6;
+            float thickness = 1.35;
+            vec3 H_back = normalize(-L + N * distortion);
+            float sss = pow(clamp(dot(V, H_back), 0.0, 1.0), power) * thickness;
+            // Warm internal translucent glow
+            col += uSSSColor * sss * 1.45;
+            col += vec3(0.15, 0.85, 0.72) * 0.32;
+          }
+
+          // Specular highlight
+          vec3 H = normalize(L + V);
+          float spec = pow(max(dot(N, H), 0.0), 64.0);
+          col += vec3(1.2, 1.1, 0.95) * spec;
+
+          // Technique 9: Schlick Fresnel Rim Light
+          if (uUseFresnel > 0.5) {
+            float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+            col += uRimColor * fresnel * 1.85;
+          }
+
+          // Emissive core pulse (triggers UnrealBloomPass)
+          float pulse = 0.88 + 0.12 * sin(uTime * 4.5);
+          col *= pulse;
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+
+    const playerGroup = new THREE.Group();
+    const playerOrb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.68, 4), orbMat);
+    playerOrb.castShadow = true;
+    playerGroup.add(playerOrb);
+
+    // Inner bright core
+    const coreMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.32, 16, 16),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 2.2, 2.4) })
+    );
+    playerGroup.add(coreMesh);
+
+    // Subtle point light attached to player orb to illuminate nearby pillars
+    const orbLight = new THREE.PointLight('#38bdf8', 3.5, 11);
+    playerGroup.add(orbLight);
+
+    playerGroup.position.set(0, 0.92, 2.2);
+    scene.add(playerGroup);
+
+    // =========================================================================
+    // 8. ANCIENT BASALT PILLARS (Techniques 1, 2, 3, 4, 5)
+    // =========================================================================
+    const basaltMaps = createBasaltTextures(256);
+    const contactAOTex = createContactAOTexture();
+
+    const pillarGeo = new THREE.CylinderGeometry(1.15, 1.55, 16, 7, 1);
+    // Copy UV to UV1 so Three.js aoMap works natively
+    pillarGeo.setAttribute('uv1', pillarGeo.attributes.uv);
+
+    const pillarMat = new THREE.MeshStandardMaterial({
+      map: basaltMaps.map,
+      normalMap: basaltMaps.normalMap,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughnessMap: basaltMaps.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.12,
+      aoMap: basaltMaps.aoMap,
+      aoMapIntensity: 1.2
+    });
+
+    const contactAOMat = new THREE.MeshBasicMaterial({
+      map: contactAOTex,
+      transparent: true,
+      depthWrite: false
+    });
+    const contactRingGeo = new THREE.PlaneGeometry(4.6, 4.6);
+
+    const pillarPool = [];
+    const PILLAR_PAIRS = 14;
+    const PILLAR_SPACING = 11.5;
+
+    for (let i = 0; i < PILLAR_PAIRS; i++) {
+      [-1, 1].forEach((side) => {
+        const group = new THREE.Group();
+        const mesh = new THREE.Mesh(pillarGeo, pillarMat);
+        mesh.position.y = 7.4;
+        mesh.rotation.y = Math.random() * Math.PI * 2;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+
+        // Contact AO ring at water surface (Technique 4)
+        const aoRing = new THREE.Mesh(contactRingGeo, contactAOMat);
+        aoRing.rotation.x = -Math.PI / 2;
+        aoRing.position.y = 0.03;
+        group.add(aoRing);
+
+        const xOffset = side * (8.4 + Math.random() * 2.2);
+        const zPos = 10 - i * PILLAR_SPACING;
+        group.position.set(xOffset, 0, zPos);
+        const s = 0.85 + Math.random() * 0.45;
+        mesh.scale.set(s, 0.85 + Math.random() * 0.55, s);
+
+        scene.add(group);
+        pillarPool.push({ group, aoRing });
+      });
+    }
+
+    // =========================================================================
+    // 9. VOLUMETRIC LIGHT SHAFTS / GOD-RAYS (Technique 10)
+    // =========================================================================
+    const godRayUniforms = {
+      uTime: { value: 0 },
+      uUseNoise: { value: 1.0 },
+      uOpacity: { value: 0.22 }
+    };
+
+    const godRayMat = new THREE.ShaderMaterial({
+      uniforms: godRayUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uUseNoise;
+        uniform float uOpacity;
+        varying vec2 vUv;
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+
+        void main() {
+          // Soft edges horizontally and vertically
+          float edgeX = sin(vUv.x * 3.14159);
+          float edgeY = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.15, vUv.y);
+          float n = 1.0;
+          if (uUseNoise > 0.5) {
+            n = 0.55 + 0.45 * vnoise(vec2(vUv.x * 3.5 + uTime * 0.18, vUv.y * 2.0 - uTime * 0.12));
+          }
+          float alpha = pow(edgeX, 1.8) * edgeY * n * uOpacity;
+          vec3 col = mix(vec3(1.0, 0.68, 0.35), vec3(0.45, 0.72, 1.0), 1.0 - vUv.y);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `
+    });
+
+    const godRays = [];
+    const rayGeo = new THREE.PlaneGeometry(7.5, 28);
+    for (let i = 0; i < 6; i++) {
+      const ray = new THREE.Mesh(rayGeo, godRayMat);
+      ray.position.set((i % 2 === 0 ? -1 : 1) * (3.5 + Math.random() * 3.5), 9.5, -15 - i * 22);
+      ray.rotation.z = -0.34;
+      ray.rotation.y = 0.22;
+      scene.add(ray);
+      godRays.push(ray);
+    }
+
+    // =========================================================================
+    // 10. OBJECT POOLS: OBSIDIAN OBSTACLES, ENERGY SHARDS & LUMINOUS GATES
+    // =========================================================================
+
+    // Obsidian Monolith Material (Normal Map + Fresnel Rim for crisp silhouette)
+    const obsidianUniforms = {
+      uUseFresnel: { value: 1.0 }
+    };
+    const obsidianMat = new THREE.MeshStandardMaterial({
+      color: '#111622',
+      normalMap: basaltMaps.normalMap,
+      normalScale: new THREE.Vector2(1.2, 1.2),
+      roughness: 0.25,
+      metalness: 0.75
+    });
+    // Inject Fresnel Rim Light into MeshStandardMaterial via onBeforeCompile
+    obsidianMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uUseFresnel = obsidianUniforms.uUseFresnel;
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <common>',
+        `#include <common>
+         uniform float uUseFresnel;`
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `if (uUseFresnel > 0.5) {
+           vec3 viewDir = normalize(vViewPosition);
+           float rim = pow(1.0 - max(dot(normalize(normal), viewDir), 0.0), 2.8);
+           gl_FragColor.rgb += vec3(0.95, 0.28, 0.45) * rim * 1.15;
+         }
+         #include <dithering_fragment>`
+      );
+    };
+
+    const obstacleGeo = new THREE.OctahedronGeometry(1.15, 0);
+    const obstaclePool = [];
+    for (let i = 0; i < 14; i++) {
+      const group = new THREE.Group();
+      const mesh = new THREE.Mesh(obstacleGeo, obsidianMat);
+      mesh.scale.set(0.9, 2.35, 0.9);
+      mesh.position.y = 1.6;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+
+      const aoRing = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), contactAOMat);
+      aoRing.rotation.x = -Math.PI / 2;
+      aoRing.position.y = 0.03;
+      group.add(aoRing);
+
+      group.visible = false;
+      scene.add(group);
+      obstaclePool.push({ group, mesh, aoRing, active: false, radius: 0.92 });
+    }
+
+    // Collectible Energy Shards (SSS + Emissive Bloom)
+    const shardUniforms = {
+      uSunDir: { value: sunDirection.clone() },
+      uUseSSS: { value: 1.0 },
+      uUseFresnel: { value: 1.0 }
+    };
+    const shardMat = new THREE.ShaderMaterial({
+      uniforms: shardUniforms,
+      vertexShader: /* glsl */ `
+        varying vec3 vNormal;
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          vNormal = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uSunDir;
+        uniform float uUseSSS;
+        uniform float uUseFresnel;
+        varying vec3 vNormal;
+        varying vec3 vWorldPos;
+        void main() {
+          vec3 N = normalize(vNormal);
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          vec3 L = normalize(uSunDir);
+
+          vec3 col = vec3(1.25, 0.78, 0.22);
+          if (uUseSSS > 0.5) {
+            float sss = pow(clamp(dot(V, normalize(-L + N * 0.4)), 0.0, 1.0), 2.2);
+            col += vec3(1.6, 1.2, 0.45) * sss;
+          }
+          if (uUseFresnel > 0.5) {
+            float f = pow(1.0 - max(dot(N, V), 0.0), 2.5);
+            col += vec3(0.45, 0.95, 1.2) * f * 1.3;
+          }
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+
+    const shardGeo = new THREE.OctahedronGeometry(0.48, 0);
+    const shardPool = [];
+    for (let i = 0; i < 16; i++) {
+      const mesh = new THREE.Mesh(shardGeo, shardMat);
+      mesh.scale.set(0.75, 1.35, 0.75);
+      mesh.visible = false;
+      scene.add(mesh);
+      shardPool.push({ mesh, active: false, phase: Math.random() * Math.PI * 2 });
+    }
+
+    // Luminous Gate Rings (Emissive Bloom)
+    const gateGeo = new THREE.TorusGeometry(2.35, 0.09, 10, 32, Math.PI);
+    const gateMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 1.7, 2.2) });
+    const gatePool = [];
+    for (let i = 0; i < 4; i++) {
+      const mesh = new THREE.Mesh(gateGeo, gateMat);
+      mesh.visible = false;
+      scene.add(mesh);
+      gatePool.push({ mesh, active: false, passed: false });
+    }
+
+    // Spark Particle Pool for Shard Collection
+    const sparkPool = [];
+    const sparkGeo = new THREE.SphereGeometry(0.09, 6, 6);
+    const sparkMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 1.3, 0.5) });
+    for (let i = 0; i < 24; i++) {
+      const m = new THREE.Mesh(sparkGeo, sparkMat);
+      m.visible = false;
+      scene.add(m);
+      sparkPool.push({ mesh: m, vel: new THREE.Vector3(), life: 0 });
+    }
+
+    function spawnSparks(pos) {
+      let spawned = 0;
+      for (const s of sparkPool) {
+        if (s.life <= 0) {
+          s.mesh.position.copy(pos);
+          s.mesh.visible = true;
+          s.vel.set((Math.random() - 0.5) * 7, Math.random() * 5 + 1.5, (Math.random() - 0.5) * 5);
+          s.life = 0.55;
+          spawned++;
+          if (spawned >= 8) break;
+        }
+      }
+    }
+
+    // =========================================================================
+    // 11. SPAWNER & GAMEPLAY LOGIC
+    // =========================================================================
+    let spawnTimer = 0;
+    let gateTimer = 0;
+
+    function resetEntities() {
+      obstaclePool.forEach(o => { o.active = false; o.group.visible = false; });
+      shardPool.forEach(s => { s.active = false; s.mesh.visible = false; });
+      gatePool.forEach(g => { g.active = false; g.mesh.visible = false; g.passed = false; });
+      sparkPool.forEach(p => { p.life = 0; p.mesh.visible = false; });
+      spawnTimer = 0.4;
+      gateTimer = 3.5;
+    }
+
+    function spawnWave() {
+      const zSpawn = -115;
+      // Pick 1 or 2 obsidian obstacles
+      const count = GAME.speed > 34 && Math.random() > 0.45 ? 2 : 1;
+      const usedX = [];
+
+      for (let i = 0; i < count; i++) {
+        const obs = obstaclePool.find(o => !o.active);
+        if (!obs) break;
+        let x = (Math.random() * 2 - 1) * (GAME.corridorHalfWidth - 0.7);
+        if (usedX.length > 0 && Math.abs(x - usedX[0]) < 3.0) {
+          x = usedX[0] > 0 ? usedX[0] - 3.6 : usedX[0] + 3.6;
+          x = Math.max(-GAME.corridorHalfWidth + 0.7, Math.min(GAME.corridorHalfWidth - 0.7, x));
+        }
+        usedX.push(x);
+        obs.active = true;
+        obs.group.visible = true;
+        obs.group.position.set(x, 0, zSpawn - i * 4.5);
+        obs.mesh.rotation.y = Math.random() * Math.PI;
+      }
+
+      // Spawn a collectible energy shard in a safe lane
+      const shard = shardPool.find(s => !s.active);
+      if (shard) {
+        let sx = (Math.random() * 2 - 1) * (GAME.corridorHalfWidth - 1.0);
+        for (const ox of usedX) {
+          if (Math.abs(sx - ox) < 2.2) {
+            sx = ox > 0 ? ox - 2.8 : ox + 2.8;
+          }
+        }
+        sx = Math.max(-GAME.corridorHalfWidth + 0.9, Math.min(GAME.corridorHalfWidth - 0.9, sx));
+        shard.active = true;
+        shard.mesh.visible = true;
+        shard.mesh.position.set(sx, 1.05, zSpawn - 6.5);
+      }
+    }
+
+    function spawnGate() {
+      const gate = gatePool.find(g => !g.active);
+      if (!gate) return;
+      gate.active = true;
+      gate.passed = false;
+      gate.mesh.visible = true;
+      const gx = (Math.random() * 2 - 1) * (GAME.corridorHalfWidth - 2.6);
+      gate.mesh.position.set(gx, 0.05, -120);
+    }
+
+    // =========================================================================
+    // 12. UI, CONTROLS (MOBILE TOUCH-DRAG + DESKTOP KEYS) & FX DRAWER
+    // =========================================================================
+    const scoreValEl = document.getElementById('score-val');
+    const bestValEl = document.getElementById('best-val');
+    const comboBadgeEl = document.getElementById('combo-badge');
+    const comboTextEl = document.getElementById('combo-text');
+    const startOverlay = document.getElementById('start-overlay');
+    const gameoverOverlay = document.getElementById('gameover-overlay');
+    const finalScoreEl = document.getElementById('final-score');
+    const finalBestEl = document.getElementById('final-best');
+    const newBestPill = document.getElementById('new-best-pill');
+
+    bestValEl.textContent = GAME.best;
+
+    function updateHUD() {
+      scoreValEl.textContent = Math.floor(GAME.score);
+      bestValEl.textContent = GAME.best;
+      if (GAME.combo > 1) {
+        comboBadgeEl.classList.remove('opacity-0');
+        comboTextEl.textContent = `x${GAME.combo} COMBO`;
+      } else {
+        comboBadgeEl.classList.add('opacity-0');
+      }
+    }
+
+    function popCombo() {
+      comboBadgeEl.classList.remove('combo-pop');
+      void comboBadgeEl.offsetWidth;
+      comboBadgeEl.classList.add('combo-pop');
+    }
+
+    function startGame() {
+      audio.init();
+      GAME.state = 'playing';
+      GAME.score = 0;
+      GAME.combo = 1;
+      GAME.comboTimer = 0;
+      GAME.speed = GAME.baseSpeed;
+      GAME.playerX = 0;
+      GAME.targetX = 0;
+      playerGroup.position.x = 0;
+      playerGroup.visible = true;
+      resetEntities();
+      updateHUD();
+
+      startOverlay.classList.add('opacity-0', 'pointer-events-none');
+      gameoverOverlay.classList.add('opacity-0', 'pointer-events-none');
+    }
+
+    function endGame() {
+      GAME.state = 'gameover';
+      audio.playCrash();
+      spawnSparks(playerGroup.position);
+      playerGroup.visible = false;
+
+      const finalScore = Math.floor(GAME.score);
+      let isNewBest = false;
+      if (finalScore > GAME.best) {
+        GAME.best = finalScore;
+        localStorage.setItem('lumen_drift_best', String(GAME.best));
+        isNewBest = true;
+      }
+
+      finalScoreEl.textContent = finalScore;
+      finalBestEl.textContent = GAME.best;
+      bestValEl.textContent = GAME.best;
+      newBestPill.classList.toggle('hidden', !isNewBest);
+
+      gameoverOverlay.classList.remove('opacity-0', 'pointer-events-none');
+    }
+
+    document.getElementById('play-btn').addEventListener('click', startGame);
+    document.getElementById('restart-btn').addEventListener('click', startGame);
+
+    // Mute Toggle
+    const muteBtn = document.getElementById('mute-btn');
+    const iconOn = document.getElementById('icon-sound-on');
+    const iconOff = document.getElementById('icon-sound-off');
+    muteBtn.addEventListener('click', () => {
+      audio.init();
+      audio.setMuted(!audio.muted);
+      iconOn.classList.toggle('hidden', audio.muted);
+      iconOff.classList.toggle('hidden', !audio.muted);
+    });
+
+    // Build FX (12) Drawer
+    const fxDrawer = document.getElementById('fx-drawer');
+    const fxToggleBtn = document.getElementById('fx-toggle-btn');
+    const fxChevron = document.getElementById('fx-chevron');
+    const fxListEl = document.getElementById('fx-list');
+    const fxCountEl = document.getElementById('fx-active-count');
+    let fxOpen = false;
+
+    fxToggleBtn.addEventListener('click', () => {
+      fxOpen = !fxOpen;
+      fxDrawer.classList.toggle('opacity-0', !fxOpen);
+      fxDrawer.classList.toggle('pointer-events-none', !fxOpen);
+      fxDrawer.classList.toggle('translate-y-[-8px]', !fxOpen);
+      fxChevron.style.transform = fxOpen ? 'rotate(180deg)' : 'rotate(0deg)';
+    });
+
+    function applyFXState() {
+      let activeCount = 0;
+      for (const k in FX) if (FX[k]) activeCount++;
+      fxCountEl.textContent = `${activeCount}/12`;
+
+      // 1. Procedural Noise
+      waterUniforms.uUseNoise.value = FX.proceduralNoise ? 1.0 : 0.0;
+      godRayUniforms.uUseNoise.value = FX.proceduralNoise ? 1.0 : 0.0;
+
+      // 2. Normal Mapping
+      pillarMat.normalMap = FX.normalMapping ? basaltMaps.normalMap : null;
+      obsidianMat.normalMap = FX.normalMapping ? basaltMaps.normalMap : null;
+      pillarMat.needsUpdate = true;
+      obsidianMat.needsUpdate = true;
+      waterUniforms.uUseNormals.value = FX.normalMapping ? 1.0 : 0.0;
+
+      // 3. Roughness Map
+      pillarMat.roughnessMap = FX.roughnessMap ? basaltMaps.roughnessMap : null;
+      pillarMat.roughness = FX.roughnessMap ? 1.0 : 0.65;
+      pillarMat.needsUpdate = true;
+
+      // 4. Ambient Occlusion
+      pillarMat.aoMap = FX.ambientOcclusion ? basaltMaps.aoMap : null;
+      pillarMat.needsUpdate = true;
+      pillarPool.forEach(p => { p.aoRing.visible = FX.ambientOcclusion; });
+      obstaclePool.forEach(o => { o.aoRing.visible = FX.ambientOcclusion; });
+
+      // 5. Soft Directional Shadows
+      renderer.shadowMap.enabled = FX.softShadows;
+      sunLight.castShadow = FX.softShadows;
+      shadowReceiver.visible = FX.softShadows;
+
+      // 6. Subsurface Scattering
+      orbUniforms.uUseSSS.value = FX.subsurfaceScattering ? 1.0 : 0.0;
+      shardUniforms.uUseSSS.value = FX.subsurfaceScattering ? 1.0 : 0.0;
+
+      // 7. Planar Reflection
+      waterUniforms.uUseReflection.value = FX.planarReflection ? 1.0 : 0.0;
+
+      // 8. Water Caustics
+      waterUniforms.uUseCaustics.value = FX.waterCaustics ? 1.0 : 0.0;
+
+      // 9. Fresnel Rim Light
+      waterUniforms.uUseFresnel.value = FX.fresnelRim ? 1.0 : 0.0;
+      orbUniforms.uUseFresnel.value = FX.fresnelRim ? 1.0 : 0.0;
+      shardUniforms.uUseFresnel.value = FX.fresnelRim ? 1.0 : 0.0;
+      obsidianUniforms.uUseFresnel.value = FX.fresnelRim ? 1.0 : 0.0;
+
+      // 10. Volumetric Fog
+      scene.fog = FX.volumetricFog ? fogExp2 : null;
+      waterUniforms.uFogDensity.value = FX.volumetricFog ? 0.0145 : 0.0;
+      godRays.forEach(r => { r.visible = FX.volumetricFog; });
+
+      // 11. Emissive Bloom
+      bloomPass.enabled = FX.emissiveBloom;
+
+      // 12. ACES Filmic Tone Mapping
+      renderer.toneMapping = FX.acesToneMapping ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    }
+
+    FX_META.forEach((item) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 transition text-left';
+      row.innerHTML = `
+        <div class="min-w-0">
+          <div class="text-xs font-semibold text-slate-100 truncate">${item.name}</div>
+          <div class="text-[10px] text-slate-400 truncate">${item.desc}</div>
+        </div>
+        <div class="toggle-track active"><div class="toggle-thumb"></div></div>
+      `;
+      const track = row.querySelector('.toggle-track');
+      row.addEventListener('click', () => {
+        FX[item.key] = !FX[item.key];
+        track.classList.toggle('active', FX[item.key]);
+        applyFXState();
+      });
+      fxListEl.appendChild(row);
+    });
+
+    // Pointer / Touch Drag Controls (Mobile-first)
+    let isDragging = false;
+    let lastPointerX = 0;
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (GAME.state !== 'playing') return;
+      isDragging = true;
+      lastPointerX = e.clientX;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isDragging || GAME.state !== 'playing') return;
+      const dx = e.clientX - lastPointerX;
+      lastPointerX = e.clientX;
+      const sensitivity = (GAME.corridorHalfWidth * 2.5) / Math.min(window.innerWidth, 650);
+      GAME.targetX = Math.max(-GAME.corridorHalfWidth, Math.min(GAME.corridorHalfWidth, GAME.targetX + dx * sensitivity));
+    });
+
+    window.addEventListener('pointerup', () => { isDragging = false; });
+    window.addEventListener('pointercancel', () => { isDragging = false; });
+
+    // Keyboard Controls (Desktop)
+    const keys = { left: false, right: false };
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+      if ((e.key === ' ' || e.key === 'Enter') && GAME.state !== 'playing') {
+        startGame();
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+    });
+
+    // Responsive Resize Handler
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      composer.setSize(w, h);
+      reflectionRT.setSize(Math.max(256, Math.floor(w * 0.5)), Math.max(256, Math.floor(h * 0.5)));
+    });
+
+    // =========================================================================
+    // 13. MAIN ANIMATION LOOP & PLANAR REFLECTION PASS
+    // =========================================================================
+    const clock = new THREE.Clock();
+
+    function renderPlanarReflection() {
+      if (!FX.planarReflection) return;
+
+      // Mirror camera across y = 0 water plane
+      reflectCamera.copy(camera);
+      reflectCamera.position.y = -camera.position.y;
+      reflectCamera.up.set(0, 1, 0);
+
+      // Compute mirrored look target
+      const lookDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      const target = camera.position.clone().add(lookDir);
+      target.y = -target.y;
+      reflectCamera.lookAt(target);
+      reflectCamera.updateMatrixWorld();
+      reflectCamera.updateProjectionMatrix();
+
+      // Update projection matrix for water shader UV sampling
+      reflectMatrix.copy(biasMatrix);
+      reflectMatrix.multiply(reflectCamera.projectionMatrix);
+      reflectMatrix.multiply(reflectCamera.matrixWorldInverse);
+
+      // Render reflected scene into half-res target
+      waterMesh.visible = false;
+      shadowReceiver.visible = false;
+      renderer.clippingPlanes = [reflectClipPlane];
+      renderer.setRenderTarget(reflectionRT);
+      renderer.render(scene, reflectCamera);
+      renderer.setRenderTarget(null);
+      renderer.clippingPlanes = [];
+      waterMesh.visible = true;
+      shadowReceiver.visible = FX.softShadows;
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      GAME.elapsed += dt;
+
+      // Update shader uniforms
+      waterUniforms.uTime.value = GAME.elapsed;
+      orbUniforms.uTime.value = GAME.elapsed;
+      godRayUniforms.uTime.value = GAME.elapsed;
+
+      const activeSpeed = GAME.state === 'playing' ? GAME.speed : 9.0;
+      const dz = activeSpeed * dt;
+      GAME.distance += dz;
+      waterUniforms.uTravelZ.value = GAME.distance;
+
+      // Recycle Ancient Basalt Pillars
+      for (const p of pillarPool) {
+        p.group.position.z += dz;
+        if (p.group.position.z > 16) {
+          p.group.position.z -= PILLAR_PAIRS * PILLAR_SPACING;
+        }
+      }
+
+      // Recycle Volumetric God-Rays
+      for (const r of godRays) {
+        r.position.z += dz * 0.45;
+        if (r.position.z > 12) {
+          r.position.z -= 132;
+        }
+      }
+
+      // Gameplay Update
+      if (GAME.state === 'playing') {
+        // Gradually ramp up speed
+        GAME.speed = Math.min(GAME.maxSpeed, GAME.speed + dt * 0.45);
+        GAME.score += dt * (GAME.speed * 0.4) * GAME.combo;
+
+        // Combo decay
+        if (GAME.combo > 1) {
+          GAME.comboTimer -= dt;
+          if (GAME.comboTimer <= 0) {
+            GAME.combo = 1;
+          }
+        }
+
+        // Keyboard steering
+        const keySpeed = 14.5;
+        if (keys.left) GAME.targetX -= keySpeed * dt;
+        if (keys.right) GAME.targetX += keySpeed * dt;
+        GAME.targetX = Math.max(-GAME.corridorHalfWidth, Math.min(GAME.corridorHalfWidth, GAME.targetX));
+
+        // Smooth orb movement + banking
+        const prevX = GAME.playerX;
+        GAME.playerX += (GAME.targetX - GAME.playerX) * Math.min(1, dt * 11.5);
+        const vx = (GAME.playerX - prevX) / Math.max(dt, 0.001);
+
+        playerGroup.position.x = GAME.playerX;
+        playerGroup.position.y = 0.92 + Math.sin(GAME.elapsed * 4.2) * 0.08;
+        playerOrb.rotation.x -= dt * 3.2;
+        playerOrb.rotation.z = THREE.MathUtils.lerp(playerOrb.rotation.z, -vx * 0.045, dt * 8);
+
+        // Subtle camera follow
+        camera.position.x = THREE.MathUtils.lerp(camera.position.x, GAME.playerX * 0.42, dt * 5.5);
+        camera.lookAt(GAME.playerX * 0.25, 1.3, -18);
+
+        // Spawners
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) {
+          spawnWave();
+          spawnTimer = Math.max(0.42, 1.15 - (GAME.speed - GAME.baseSpeed) * 0.018);
+        }
+
+        gateTimer -= dt;
+        if (gateTimer <= 0) {
+          spawnGate();
+          gateTimer = 5.2;
+        }
+
+        // Update Obstacles & Collision
+        for (const obs of obstaclePool) {
+          if (!obs.active) continue;
+          obs.group.position.z += dz;
+          if (obs.group.position.z > 12) {
+            obs.active = false;
+            obs.group.visible = false;
+            continue;
+          }
+          // Collision check
+          const dx = obs.group.position.x - playerGroup.position.x;
+          const distZ = obs.group.position.z - playerGroup.position.z;
+          if (Math.abs(distZ) < 1.15 && Math.abs(dx) < obs.radius + 0.45) {
+            endGame();
+            break;
+          }
+        }
+
+        // Update Collectible Shards
+        for (const s of shardPool) {
+          if (!s.active) continue;
+          s.mesh.position.z += dz;
+          s.mesh.position.y = 1.05 + Math.sin(GAME.elapsed * 3.8 + s.phase) * 0.18;
+          s.mesh.rotation.y += dt * 2.4;
+
+          if (s.mesh.position.z > 12) {
+            s.active = false;
+            s.mesh.visible = false;
+            continue;
+          }
+
+          const dx = s.mesh.position.x - playerGroup.position.x;
+          const distZ = s.mesh.position.z - playerGroup.position.z;
+          if (Math.abs(distZ) < 1.35 && Math.abs(dx) < 1.2) {
+            s.active = false;
+            s.mesh.visible = false;
+            GAME.combo = Math.min(8, GAME.combo + 1);
+            GAME.comboTimer = 4.5;
+            GAME.score += 50 * GAME.combo;
+            audio.playCollect(GAME.combo);
+            spawnSparks(s.mesh.position);
+            popCombo();
+          }
+        }
+
+        // Update Luminous Gates
+        for (const g of gatePool) {
+          if (!g.active) continue;
+          g.mesh.position.z += dz;
+          if (g.mesh.position.z > 12) {
+            g.active = false;
+            g.mesh.visible = false;
+            continue;
+          }
+          if (!g.passed && g.mesh.position.z >= playerGroup.position.z) {
+            g.passed = true;
+            if (Math.abs(g.mesh.position.x - playerGroup.position.x) < 2.2) {
+              GAME.combo = Math.min(8, GAME.combo + 1);
+              GAME.comboTimer = 5.0;
+              GAME.score += 120 * GAME.combo;
+              audio.playGate();
+              popCombo();
+            }
+          }
+        }
+
+        updateHUD();
+      } else {
+        // Gentle idle bob on start screen
+        playerGroup.position.y = 0.92 + Math.sin(GAME.elapsed * 2.5) * 0.12;
+        playerOrb.rotation.y += dt * 0.8;
+        camera.position.x = Math.sin(GAME.elapsed * 0.35) * 1.1;
+        camera.lookAt(0, 1.3, -18);
+      }
+
+      // Update Spark Particles
+      for (const p of sparkPool) {
+        if (p.life > 0) {
+          p.life -= dt;
+          p.vel.y -= 12 * dt;
+          p.mesh.position.addScaledVector(p.vel, dt);
+          const s = Math.max(0.01, p.life * 1.8);
+          p.mesh.scale.setScalar(s);
+          if (p.life <= 0) p.mesh.visible = false;
+        }
+      }
+
+      // Pass 1: Real-Time Planar Reflection
+      renderPlanarReflection();
+
+      // Pass 2: Main Scene + Emissive Bloom + ACES Filmic Tone Mapping
+      composer.render();
+    }
+
+    window.onload = function () {
+      applyFXState();
+      animate();
+    };
+  </script>
+</body>
+</html>
