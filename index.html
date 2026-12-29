@@ -90,46 +90,6 @@
       transform: translateY(0) scale(0.97);
     }
 
-    /* Custom Scrollbar for FX Drawer */
-    .fx-scroll::-webkit-scrollbar {
-      width: 4px;
-    }
-    .fx-scroll::-webkit-scrollbar-track {
-      background: transparent;
-    }
-    .fx-scroll::-webkit-scrollbar-thumb {
-      background: rgba(255, 255, 255, 0.2);
-      border-radius: 999px;
-    }
-
-    /* Toggle Switch */
-    .toggle-track {
-      width: 34px;
-      height: 18px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.14);
-      position: relative;
-      transition: background 0.2s ease;
-      flex-shrink: 0;
-    }
-    .toggle-track.active {
-      background: linear-gradient(90deg, #38bdf8, #fbbf24);
-    }
-    .toggle-thumb {
-      width: 14px;
-      height: 14px;
-      border-radius: 50%;
-      background: #ffffff;
-      position: absolute;
-      top: 2px;
-      left: 2px;
-      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-      box-shadow: 0 1px 3px rgba(0,0,0,0.4);
-    }
-    .toggle-track.active .toggle-thumb {
-      transform: translateX(16px);
-    }
-
     /* Subtle pulse for combo */
     @keyframes comboPop {
       0% { transform: scale(1); }
@@ -168,7 +128,7 @@
       </div>
     </div>
 
-    <!-- Top-Right: Audio & FX (12) Drawer Toggle -->
+    <!-- Top-Right: Audio Toggle -->
     <div class="flex items-center gap-2 pointer-events-auto">
       <button id="mute-btn" aria-label="Toggle Audio" class="glass rounded-xl p-2.5 text-slate-200 hover:text-white hover:bg-white/10 transition active:scale-95">
         <!-- Sound On Icon -->
@@ -182,28 +142,6 @@
           <path stroke-linecap="round" stroke-linejoin="round" d="M23 9l-6 6M17 9l6 6"></path>
         </svg>
       </button>
-
-      <button id="fx-toggle-btn" class="glass rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-xs sm:text-sm font-semibold tracking-wide text-sky-100 hover:bg-white/10 transition active:scale-95">
-        <span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
-        <span>FX (12)</span>
-        <svg id="fx-chevron" class="w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"></path>
-        </svg>
-      </button>
-    </div>
-  </div>
-
-  <!-- Collapsible FX (12) Pipeline Drawer -->
-  <div id="fx-drawer" class="fixed top-16 sm:top-20 right-3 sm:right-5 z-30 w-72 sm:w-80 max-h-[70vh] glass rounded-2xl p-3.5 flex flex-col gap-2.5 transition-all duration-200 opacity-0 pointer-events-none translate-y-[-8px]">
-    <div class="flex items-center justify-between border-b border-white/10 pb-2">
-      <div>
-        <div class="text-xs font-bold tracking-widest uppercase text-sky-300">Shader Pipeline</div>
-        <div class="text-[11px] text-slate-400">Toggle all 12 real-time techniques</div>
-      </div>
-      <span id="fx-active-count" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/20">12/12</span>
-    </div>
-    <div id="fx-list" class="fx-scroll overflow-y-auto pr-1 flex flex-col gap-1.5">
-      <!-- Populated dynamically by JS -->
     </div>
   </div>
 
@@ -273,7 +211,7 @@
     import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
     // =========================================================================
-    // 1. STATE & FX PIPELINE CONFIGURATION (ALL 12 TECHNIQUES)
+    // 1. STATE & FX PIPELINE CONFIGURATION (ALL 12 TECHNIQUES PERMANENTLY ON)
     // =========================================================================
     const FX = {
       proceduralNoise: true,
@@ -289,21 +227,6 @@
       emissiveBloom: true,
       acesToneMapping: true
     };
-
-    const FX_META = [
-      { key: 'proceduralNoise',      name: '1. Procedural Noise',      desc: 'FBM waves, caustics & stone' },
-      { key: 'normalMapping',        name: '2. Normal Mapping',        desc: 'Sobel heightmap normals' },
-      { key: 'roughnessMap',         name: '3. Roughness Map',         desc: 'Wet glossy to matte stone' },
-      { key: 'ambientOcclusion',     name: '4. Ambient Occlusion',     desc: 'Baked AO + water contact' },
-      { key: 'softShadows',          name: '5. Soft Dir. Shadows',     desc: 'PCFSoft golden-hour sun' },
-      { key: 'subsurfaceScattering', name: '6. Subsurface Scattering', desc: 'Translucent orb & shards' },
-      { key: 'planarReflection',     name: '7. Planar Reflection',     desc: 'Real-time mirrored camera' },
-      { key: 'waterCaustics',        name: '8. Water Caustics',        desc: 'Dual-layer seabed shimmer' },
-      { key: 'fresnelRim',           name: '9. Fresnel Rim Light',     desc: 'Schlick water, orb & rock' },
-      { key: 'volumetricFog',        name: '10. Volumetric Fog',       desc: 'Exp2 fog + drifting rays' },
-      { key: 'emissiveBloom',        name: '11. Emissive Bloom',       desc: 'UnrealBloomPass glow' },
-      { key: 'acesToneMapping',      name: '12. ACES Tone Mapping',    desc: 'Filmic highlight roll-off' }
-    ];
 
     const GAME = {
       state: 'start', // 'start' | 'playing' | 'gameover'
@@ -1445,101 +1368,61 @@
       iconOff.classList.toggle('hidden', !audio.muted);
     });
 
-    // Build FX (12) Drawer
-    const fxDrawer = document.getElementById('fx-drawer');
-    const fxToggleBtn = document.getElementById('fx-toggle-btn');
-    const fxChevron = document.getElementById('fx-chevron');
-    const fxListEl = document.getElementById('fx-list');
-    const fxCountEl = document.getElementById('fx-active-count');
-    let fxOpen = false;
-
-    fxToggleBtn.addEventListener('click', () => {
-      fxOpen = !fxOpen;
-      fxDrawer.classList.toggle('opacity-0', !fxOpen);
-      fxDrawer.classList.toggle('pointer-events-none', !fxOpen);
-      fxDrawer.classList.toggle('translate-y-[-8px]', !fxOpen);
-      fxChevron.style.transform = fxOpen ? 'rotate(180deg)' : 'rotate(0deg)';
-    });
-
     function applyFXState() {
-      let activeCount = 0;
-      for (const k in FX) if (FX[k]) activeCount++;
-      fxCountEl.textContent = `${activeCount}/12`;
-
       // 1. Procedural Noise
-      waterUniforms.uUseNoise.value = FX.proceduralNoise ? 1.0 : 0.0;
-      godRayUniforms.uUseNoise.value = FX.proceduralNoise ? 1.0 : 0.0;
+      waterUniforms.uUseNoise.value = 1.0;
+      godRayUniforms.uUseNoise.value = 1.0;
 
       // 2. Normal Mapping
-      pillarMat.normalMap = FX.normalMapping ? basaltMaps.normalMap : null;
-      obsidianMat.normalMap = FX.normalMapping ? basaltMaps.normalMap : null;
+      pillarMat.normalMap = basaltMaps.normalMap;
+      obsidianMat.normalMap = basaltMaps.normalMap;
       pillarMat.needsUpdate = true;
       obsidianMat.needsUpdate = true;
-      waterUniforms.uUseNormals.value = FX.normalMapping ? 1.0 : 0.0;
+      waterUniforms.uUseNormals.value = 1.0;
 
       // 3. Roughness Map
-      pillarMat.roughnessMap = FX.roughnessMap ? basaltMaps.roughnessMap : null;
-      pillarMat.roughness = FX.roughnessMap ? 1.0 : 0.65;
+      pillarMat.roughnessMap = basaltMaps.roughnessMap;
+      pillarMat.roughness = 1.0;
       pillarMat.needsUpdate = true;
 
       // 4. Ambient Occlusion
-      pillarMat.aoMap = FX.ambientOcclusion ? basaltMaps.aoMap : null;
+      pillarMat.aoMap = basaltMaps.aoMap;
       pillarMat.needsUpdate = true;
-      pillarPool.forEach(p => { p.aoRing.visible = FX.ambientOcclusion; });
-      obstaclePool.forEach(o => { o.aoRing.visible = FX.ambientOcclusion; });
+      pillarPool.forEach(p => { p.aoRing.visible = true; });
+      obstaclePool.forEach(o => { o.aoRing.visible = true; });
 
       // 5. Soft Directional Shadows
-      renderer.shadowMap.enabled = FX.softShadows;
-      sunLight.castShadow = FX.softShadows;
-      shadowReceiver.visible = FX.softShadows;
+      renderer.shadowMap.enabled = true;
+      sunLight.castShadow = true;
+      shadowReceiver.visible = true;
 
       // 6. Subsurface Scattering
-      orbUniforms.uUseSSS.value = FX.subsurfaceScattering ? 1.0 : 0.0;
-      shardUniforms.uUseSSS.value = FX.subsurfaceScattering ? 1.0 : 0.0;
+      orbUniforms.uUseSSS.value = 1.0;
+      shardUniforms.uUseSSS.value = 1.0;
 
       // 7. Planar Reflection
-      waterUniforms.uUseReflection.value = FX.planarReflection ? 1.0 : 0.0;
+      waterUniforms.uUseReflection.value = 1.0;
 
       // 8. Water Caustics
-      waterUniforms.uUseCaustics.value = FX.waterCaustics ? 1.0 : 0.0;
+      waterUniforms.uUseCaustics.value = 1.0;
 
       // 9. Fresnel Rim Light
-      waterUniforms.uUseFresnel.value = FX.fresnelRim ? 1.0 : 0.0;
-      orbUniforms.uUseFresnel.value = FX.fresnelRim ? 1.0 : 0.0;
-      shardUniforms.uUseFresnel.value = FX.fresnelRim ? 1.0 : 0.0;
-      obsidianUniforms.uUseFresnel.value = FX.fresnelRim ? 1.0 : 0.0;
+      waterUniforms.uUseFresnel.value = 1.0;
+      orbUniforms.uUseFresnel.value = 1.0;
+      shardUniforms.uUseFresnel.value = 1.0;
+      obsidianUniforms.uUseFresnel.value = 1.0;
 
       // 10. Volumetric Fog
-      scene.fog = FX.volumetricFog ? fogExp2 : null;
-      waterUniforms.uFogDensity.value = FX.volumetricFog ? 0.0145 : 0.0;
-      godRays.forEach(r => { r.visible = FX.volumetricFog; });
+      scene.fog = fogExp2;
+      waterUniforms.uFogDensity.value = 0.0145;
+      godRays.forEach(r => { r.visible = true; });
 
       // 11. Emissive Bloom
-      bloomPass.enabled = FX.emissiveBloom;
+      bloomPass.enabled = true;
 
       // 12. ACES Filmic Tone Mapping
-      renderer.toneMapping = FX.acesToneMapping ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
     }
-
-    FX_META.forEach((item) => {
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = 'w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 transition text-left';
-      row.innerHTML = `
-        <div class="min-w-0">
-          <div class="text-xs font-semibold text-slate-100 truncate">${item.name}</div>
-          <div class="text-[10px] text-slate-400 truncate">${item.desc}</div>
-        </div>
-        <div class="toggle-track active"><div class="toggle-thumb"></div></div>
-      `;
-      const track = row.querySelector('.toggle-track');
-      row.addEventListener('click', () => {
-        FX[item.key] = !FX[item.key];
-        track.classList.toggle('active', FX[item.key]);
-        applyFXState();
-      });
-      fxListEl.appendChild(row);
-    });
 
     // Pointer / Touch Drag Controls (Mobile-first)
     let isDragging = false;
